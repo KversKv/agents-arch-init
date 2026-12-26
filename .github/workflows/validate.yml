@@ -1,0 +1,85 @@
+name: validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile-check bundled scripts
+        run: python -m py_compile scripts/check_ai_docs.py scripts/scaffold_agents_arch.py
+
+      - name: End-to-end scaffold and doc-guard checks (zh + en + ratchet)
+        shell: python
+        run: |
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          py = sys.executable
+          repo = Path.cwd()
+          scaffolder = repo / "scripts" / "scaffold_agents_arch.py"
+
+          # Validate frontmatter essentials in SKILL.md
+          skill_text = (repo / "SKILL.md").read_text(encoding="utf-8")
+          assert skill_text.startswith("---"), "Missing YAML frontmatter"
+          assert "name: agents-arch-init" in skill_text, "Missing skill name"
+          assert "[TODO:" not in skill_text, "Unfinished TODO in SKILL.md"
+
+          with tempfile.TemporaryDirectory() as tmp:
+              for lang, modules, domains in [
+                  ("zh", "src,src/core,src/ui,tests", "runtime,architecture,build"),
+                  ("en", "apps,apps/api,packages/core,tests", "runtime,database,ci"),
+              ]:
+                  target = Path(tmp) / f"demo_{lang}"
+                  target.mkdir()
+                  subprocess.run(
+                      [
+                          py, str(scaffolder),
+                          "--root", str(target),
+                          "--name", f"Demo_{lang}",
+                          "--lang", lang,
+                          "--modules", modules,
+                          "--domains", domains,
+                          "--adapters", "claude,trae,cursor,copilot",
+                          "--with-guard",
+                          "--with-skills",
+                      ],
+                      check=True,
+                  )
+                  guard = target / "scripts" / "check_ai_docs.py"
+                  subprocess.run([py, str(guard), "--root", str(target)], check=True)
+
+                  # --strict-todo must fail while scaffold placeholders remain
+                  res_todo = subprocess.run([py, str(guard), "--root", str(target), "--strict-todo"])
+                  assert res_todo.returncode == 1, "--strict-todo should detect placeholders"
+
+              # Ratchet baseline test on EN demo
+              en_target = Path(tmp) / "demo_en"
+              guard = en_target / "scripts" / "check_ai_docs.py"
+              tests_agents = en_target / "tests" / "AGENTS.md"
+              tests_agents.write_text(
+                  tests_agents.read_text(encoding="utf-8") + "\n" + ("x" * 5200) + "\n",
+                  encoding="utf-8",
+              )
+              assert subprocess.run([py, str(guard), "--root", str(en_target)]).returncode == 1
+              subprocess.run([py, str(guard), "--root", str(en_target), "--write-baseline"], check=True)
+              subprocess.run([py, str(guard), "--root", str(en_target)], check=True)
+              tests_agents.write_text(tests_agents.read_text(encoding="utf-8") + "y\n", encoding="utf-8")
+              assert subprocess.run([py, str(guard), "--root", str(en_target)]).returncode == 1
+
+          print("All end-to-end checks passed.")

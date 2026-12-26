@@ -1,0 +1,4 @@
+interface:
+  display_name: "AGENTS.md Architecture Initializer"
+  short_description: "Bootstrap scalable AGENTS.md AI docs and guards"
+  default_prompt: "Use $agents-arch-init to set up a scalable AGENTS.md AI collaboration architecture for this project."
