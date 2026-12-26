@@ -34,11 +34,16 @@ jobs:
           repo = Path.cwd()
           scaffolder = repo / "scripts" / "scaffold_agents_arch.py"
 
-          # Validate frontmatter essentials in SKILL.md
-          skill_text = (repo / "SKILL.md").read_text(encoding="utf-8")
+          # Validate frontmatter & ensure no unfinished TODO outside code spans/fences
+          sys.path.insert(0, str(repo / "scripts"))
+          import check_ai_docs
+
+          skill_path = repo / "SKILL.md"
+          skill_text = skill_path.read_text(encoding="utf-8")
           assert skill_text.startswith("---"), "Missing YAML frontmatter"
           assert "name: agents-arch-init" in skill_text, "Missing skill name"
-          assert "[TODO:" not in skill_text, "Unfinished TODO in SKILL.md"
+          todo_issues = check_ai_docs.check_todos(repo, [skill_path])
+          assert not todo_issues, f"Unfinished TODO in SKILL.md: {todo_issues}"
 
           with tempfile.TemporaryDirectory() as tmp:
               for lang, modules, domains in [
