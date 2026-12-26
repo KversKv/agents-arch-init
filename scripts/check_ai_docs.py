@@ -13,6 +13,7 @@ Checks:
   7. All 03§N / 03_GOTCHAS §N pointers resolve to valid index entries
   8. Root AGENTS.md Submodule Map covers every on-disk submodule AGENTS.md with zero dead links
   9. Optional unfinished [TODO:...] placeholder check (--strict-todo)
+ 10. Optional inline-code path drift check (--check-code-paths) for backticked repo paths in AGENTS.md
 """
 from __future__ import annotations
 
@@ -60,10 +61,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
         ".agents/skills/**/SKILL.md",
     ],
     "size_baseline": {},
+    "code_path_ignore": [],
 }
 
 LINK_RE = re.compile(r"(!?)\[([^\]]*)\]\(([^)]+)\)")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
+CODE_SPAN_RE = re.compile(r"`([^`\n]+)`")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 SECTION_RE = re.compile(r"^##\s+(\d+)\.\s+")
 INDEX_ROW_RE = re.compile(r"^\|\s*(?:§\s*)?(\d+)\s*\|")
@@ -72,6 +75,8 @@ BULLET_RE = re.compile(r"^\s*(?:[-*]|\d+\.)\s+")
 TODO_RE = re.compile(r"\[TODO:[^\]]*\]")
 LOCAL_ABS_RE = re.compile(r"^(?:file:///|[A-Za-z]:[/\\]|/(?:Users|home|root|var|tmp|opt)/)", re.I)
 BAD_TARGET_CHARS = set("?*+()[]{}|\\^$<>=:;,\"'`")
+BAD_CODE_PATH_CHARS = set(" \t?*+()[]{}|\\^$<>=;,\"'~")
+EXT_RE = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
 
 
 def _norm_size(path: Path) -> int:
@@ -346,6 +351,58 @@ def check_todos(root: Path, md_files: list[Path]) -> list[str]:
     return problems
 
 
+def _non_fenced_lines(text: str) -> list[str]:
+    out: list[str] = []
+    in_fence = False
+    for line in text.splitlines():
+        if FENCE_RE.match(line):
+            in_fence = not in_fence
+            out.append("")
+            continue
+        out.append("" if in_fence else line)
+    return out
+
+
+def check_code_paths(root: Path, agents: list[Path], cfg: dict[str, Any]) -> list[str]:
+    """Detect stale backticked repo paths (e.g. `src/foo/bar.py`) inside AGENTS.md."""
+    skip_dirs = set(cfg["skip_dirs"])
+    ignores = tuple(str(x).strip().strip("/") for x in cfg.get("code_path_ignore", []) if str(x).strip())
+    top_dirs = {
+        p.name
+        for p in root.iterdir()
+        if p.is_dir() and p.name not in skip_dirs
+    }
+    if not top_dirs:
+        return []
+
+    problems: list[str] = []
+    for path in agents:
+        rel = path.relative_to(root).as_posix()
+        for lineno, raw in enumerate(_non_fenced_lines(path.read_text(encoding="utf-8", errors="replace")), 1):
+            for span in CODE_SPAN_RE.findall(raw):
+                token = span.strip()
+                if not token or "/" not in token or "..." in token:
+                    continue
+                if token.startswith(("/", ".", "-", "@", "http://", "https://")):
+                    continue
+                # Allow `path/to/file.py::symbol` or `path/to/file.py#L10`
+                candidate = token.split("::", 1)[0].split("#", 1)[0]
+                if ":" in candidate or any(c in BAD_CODE_PATH_CHARS for c in candidate):
+                    continue
+                first = candidate.split("/", 1)[0]
+                if first not in top_dirs:
+                    continue
+                if any(candidate == ig or candidate.startswith(ig + "/") for ig in ignores):
+                    continue
+                is_dir_ref = candidate.endswith("/")
+                clean = candidate.rstrip("/")
+                if not is_dir_ref and not EXT_RE.match(Path(clean).suffix):
+                    continue
+                if not (root / clean).exists() and not (path.parent / clean).exists():
+                    problems.append(f"{rel}:{lineno}: missing code path `{token}`")
+    return problems
+
+
 def write_size_baseline(root: Path, config_path: Path | None) -> Path:
     cfg = load_config(root, config_path)
     md_files = iter_md_files(root, cfg)
@@ -373,7 +430,12 @@ def write_size_baseline(root: Path, config_path: Path | None) -> Path:
     return dest
 
 
-def run_all_checks(root: Path, cfg: dict[str, Any], strict_todo: bool = False) -> dict[str, list[str]]:
+def run_all_checks(
+    root: Path,
+    cfg: dict[str, Any],
+    strict_todo: bool = False,
+    verify_code_paths: bool = False,
+) -> dict[str, list[str]]:
     md_files = iter_md_files(root, cfg)
     agents = iter_agents_files(md_files)
     results = {
@@ -388,6 +450,8 @@ def run_all_checks(root: Path, cfg: dict[str, Any], strict_todo: bool = False) -
     }
     if strict_todo:
         results["todos"] = check_todos(root, md_files)
+    if verify_code_paths:
+        results["code_paths"] = check_code_paths(root, agents, cfg)
     return results
 
 
@@ -396,6 +460,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", default=".", help="Repository root directory (default: .)")
     parser.add_argument("--config", default=None, help="Optional JSON config path (default: <root>/.ai-docs-guard.json)")
     parser.add_argument("--strict-todo", action="store_true", help="Fail if unfinished [TODO:...] markers remain")
+    parser.add_argument(
+        "--check-code-paths",
+        action="store_true",
+        help="Verify backticked repo paths in AGENTS.md still exist on disk",
+    )
     parser.add_argument("--write-baseline", action="store_true", help="Write/update size_baseline ratchet in config")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON summary")
     args = parser.parse_args(argv)
@@ -418,7 +487,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ERROR] Failed to load config: {exc}", file=sys.stderr)
         return 2
 
-    results = run_all_checks(root, cfg, strict_todo=args.strict_todo)
+    results = run_all_checks(
+        root,
+        cfg,
+        strict_todo=args.strict_todo,
+        verify_code_paths=args.check_code_paths,
+    )
     failed = {k: v for k, v in results.items() if v}
 
     if args.as_json:

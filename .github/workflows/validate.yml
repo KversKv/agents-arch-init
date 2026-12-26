@@ -14,8 +14,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -73,9 +73,23 @@ jobs:
                   res_todo = subprocess.run([py, str(guard), "--root", str(target), "--strict-todo"])
                   assert res_todo.returncode == 1, "--strict-todo should detect placeholders"
 
-              # Ratchet baseline test on EN demo
+              # Code-path drift detection test on EN demo
               en_target = Path(tmp) / "demo_en"
               guard = en_target / "scripts" / "check_ai_docs.py"
+              (en_target / "packages" / "core" / "engine.py").write_text("# ok\n", encoding="utf-8")
+              core_agents = en_target / "packages" / "core" / "AGENTS.md"
+              core_agents.write_text(
+                  core_agents.read_text(encoding="utf-8") + "\n- Entry: `packages/core/engine.py`.\n",
+                  encoding="utf-8",
+              )
+              subprocess.run([py, str(guard), "--root", str(en_target), "--check-code-paths"], check=True)
+              core_agents.write_text(
+                  core_agents.read_text(encoding="utf-8") + "- Stale: `packages/core/deleted.py`.\n",
+                  encoding="utf-8",
+              )
+              assert subprocess.run([py, str(guard), "--root", str(en_target), "--check-code-paths"]).returncode == 1
+
+              # Ratchet baseline test on EN demo
               tests_agents = en_target / "tests" / "AGENTS.md"
               tests_agents.write_text(
                   tests_agents.read_text(encoding="utf-8") + "\n" + ("x" * 5200) + "\n",

@@ -99,10 +99,9 @@ Never copy Hard Red Lines into tool-specific rule files. Use a ≤ 15-line point
 
 ### `CLAUDE.md` (Claude Code)
 ```markdown
-# Project AI Guidance (Thin Adapter)
+@AGENTS.md
 
-**Single Source of Truth**: Read [AGENTS.md](./AGENTS.md) first and follow its Loading Decision SOP.
-Do not preload all of `docs/ai/`; load only the nearest submodule `AGENTS.md` and matched topics.
+<!-- Thin adapter: root AGENTS.md is the Single Source of Truth. Do not duplicate rules here. -->
 ```
 
 ### `.trae/rules/project-rules.md` (TRAE IDE)

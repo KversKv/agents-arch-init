@@ -1,5 +1,8 @@
 # agents-arch-init
 
+[![validate](https://github.com/KversKv/agents-arch-init/actions/workflows/validate.yml/badge.svg)](https://github.com/KversKv/agents-arch-init/actions/workflows/validate.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
 An open, language-agnostic **Agent Skill** for bootstrapping, retrofitting, and auditing a scalable, progressive-disclosure `AGENTS.md` AI collaboration architecture in medium-to-large software repositories.
 
 一个跨语言、跨工具的 **Agent Skill**，用于在大型软件工程中初始化、改造或审计可扩展的渐进式披露 `AGENTS.md` AI 协作文档体系与 CI 守卫。
@@ -93,6 +96,9 @@ python scripts/check_ai_docs.py --root .
 
 # Also fail if unfinished [TODO:...] placeholders remain
 python scripts/check_ai_docs.py --root . --strict-todo
+
+# Also verify backticked repo code paths in AGENTS.md still exist on disk (catches rename/delete drift)
+python scripts/check_ai_docs.py --root . --check-code-paths
 
 # Brownfield ratchet: lock existing oversized AGENTS.md sizes into .ai-docs-guard.json (shrink-only)
 python scripts/check_ai_docs.py --root . --write-baseline

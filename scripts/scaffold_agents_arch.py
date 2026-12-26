@@ -789,13 +789,11 @@ def build_adapters(adapters: list[str], name: str, lang: str) -> dict[str, str]:
             continue
         if key == "claude":
             out["CLAUDE.md"] = (
-                f"# {name} — Claude Code Thin Adapter\n\n"
-                "**Single Source of Truth**: Read [AGENTS.md](./AGENTS.md) first and follow its Loading Decision SOP.\n"
-                "Do not preload all of `docs/ai/`; inherit only the nearest submodule `AGENTS.md` and matched topics.\n"
+                "@AGENTS.md\n\n"
+                f"<!-- {name} Claude Code thin adapter: root AGENTS.md is the Single Source of Truth. Do not duplicate rules here. -->\n"
                 if lang == "en"
-                else f"# {name} — Claude Code 薄入口\n\n"
-                "> **唯一事实源**：所有加载 SOP、硬红线与子模块地图均以根 [AGENTS.md](./AGENTS.md) 为准，本文件不重复抄写。\n\n"
-                "先读 [AGENTS.md](./AGENTS.md)，按其加载决策 SOP 就近读取命中子模块 `AGENTS.md` 与对应 `docs/ai/` 专题，禁全量预读。\n"
+                else "@AGENTS.md\n\n"
+                f"<!-- {name} Claude Code 薄入口：所有硬红线与加载 SOP 以根 AGENTS.md 为唯一事实源，禁在此重复抄写。 -->\n"
             )
         elif key == "trae":
             out[".trae/rules/project-rules.md"] = (

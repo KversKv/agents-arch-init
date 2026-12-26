@@ -101,7 +101,7 @@ Principles:
 Run the doc guard on the target repository:
 
 ```bash
-python <repo>/scripts/check_ai_docs.py --root <repo>
+python <repo>/scripts/check_ai_docs.py --root <repo> --strict-todo --check-code-paths
 ```
 
 Confirm all checks pass:
